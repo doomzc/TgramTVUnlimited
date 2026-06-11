@@ -50,7 +50,7 @@ fun MediaPlayerScreen(
     LaunchedEffect(Unit) {
         player.initialize()
         // 这里应该传入实际的媒体 URL
-        // player.play(url, messageId, title)
+        // player.playMedia(url, title)
     }
     
     DisposableEffect(Unit) {

@@ -22,11 +22,20 @@ class UnlimitedPlayer(private val context: Context) : Player.Listener {
 
     private var exoPlayer: ExoPlayer? = null
     
-    private val _playbackState = MutableStateFlow(PlaybackState.Idle)
+    private val _playbackState = MutableStateFlow<PlaybackState>(PlaybackState.Idle)
     val playbackState: StateFlow<PlaybackState> = _playbackState
     
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying: StateFlow<Boolean> = _isPlaying
+
+    private val _currentMediaItem = MutableStateFlow<MediaItemData?>(null)
+    val currentMediaItem: StateFlow<MediaItemData?> = _currentMediaItem
+
+    private val _position = MutableStateFlow(0L)
+    val position: StateFlow<Long> = _position
+
+    private val _duration = MutableStateFlow(0L)
+    val duration: StateFlow<Long> = _duration
 
     fun initialize() {
         if (exoPlayer == null) {
@@ -35,9 +44,10 @@ class UnlimitedPlayer(private val context: Context) : Player.Listener {
         }
     }
 
-    fun playMedia(url: String) {
+    fun playMedia(url: String, title: String = "媒体") {
         initialize()
         val mediaItem = MediaItem.fromUri(url)
+        _currentMediaItem.value = MediaItemData(url, title)
         exoPlayer?.setMediaItem(mediaItem)
         exoPlayer?.prepare()
         exoPlayer?.play()
@@ -52,7 +62,17 @@ class UnlimitedPlayer(private val context: Context) : Player.Listener {
     }
 
     fun seekTo(position: Long) {
-        exoPlayer?.seekTo(position)
+        exoPlayer?.seekTo(position.coerceIn(0L, _duration.value))
+    }
+
+    fun seekForward(ms: Long) {
+        val newPosition = (_position.value + ms).coerceAtMost(_duration.value)
+        seekTo(newPosition)
+    }
+
+    fun seekBackward(ms: Long) {
+        val newPosition = (_position.value - ms).coerceAtLeast(0L)
+        seekTo(newPosition)
     }
 
     fun setPlaybackSpeed(speed: Float) {
@@ -76,15 +96,41 @@ class UnlimitedPlayer(private val context: Context) : Player.Listener {
             }
             Player.STATE_READY -> {
                 _playbackState.value = PlaybackState.Ready
+                _duration.value = exoPlayer?.duration ?: 0L
+            }
+            Player.STATE_BUFFERING -> {
+                _playbackState.value = PlaybackState.Buffering
             }
         }
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         _isPlaying.value = isPlaying
+        if (isPlaying) {
+            _playbackState.value = PlaybackState.Playing
+        }
+    }
+
+    override fun onPositionDiscontinuity(
+        oldPosition: Player.PositionInfo,
+        newPosition: Player.PositionInfo,
+        reason: Int
+    ) {
+        _position.value = newPosition.positionMs
     }
 }
 
-enum class PlaybackState {
-    Idle, Buffering, Ready, Playing, Paused, Ended, Error
+sealed class PlaybackState {
+    data object Idle : PlaybackState()
+    data object Buffering : PlaybackState()
+    data object Ready : PlaybackState()
+    data object Playing : PlaybackState()
+    data object Paused : PlaybackState()
+    data object Ended : PlaybackState()
+    data class Error(val exception: Exception) : PlaybackState()
 }
+
+data class MediaItemData(
+    val url: String,
+    val title: String
+)
